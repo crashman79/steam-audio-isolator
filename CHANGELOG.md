@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Permanent and temporary source exclusions now ignore the `(audio stream #N)` suffix, so excluding an app covers streams it opens later. Existing numbered exclusion entries are migrated to the app-level name.
+
 ## [0.5.1] - 2026-10-24
 
 ### Changed

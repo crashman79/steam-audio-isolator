@@ -187,7 +187,9 @@ resize them. The window size, position, and divider position are remembered.
   auto-apply is on). Restarting the app also clears these temporary exclusions.
   The row shows `excluded (temp)`.
 - **Right-click a source → Exclude permanently** stores the exclusion in your
-  settings. It survives restarts and the row shows `excluded`.
+  settings. It survives restarts and the row shows `excluded`. Exclusions apply
+  to every stream from that app, including streams that appear later with a new
+  `(audio stream #N)` suffix.
 - **Re-checking the box**, or **right-click → Include in auto-select**, removes
   the exclusion. A re-checked source is not connected until you click **Apply
   Routing**.

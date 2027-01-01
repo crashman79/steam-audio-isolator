@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field, asdict
@@ -10,6 +11,17 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 from steam_pipewire.utils.xdg_paths import app_config_dir, xdg_config_home, xdg_data_home
+
+
+_AUDIO_STREAM_SUFFIX_RE = re.compile(
+    r"\s*\(\s*(?:audio\s+stream|stream)\s*#\d+\s*\)\s*$",
+    re.IGNORECASE,
+)
+
+
+def canonical_source_name(name: str) -> str:
+    """Drop numbered stream suffixes so one exclusion covers every stream of an app."""
+    return _AUDIO_STREAM_SUFFIX_RE.sub("", (name or "").strip()).strip()
 
 
 def is_flatpak_runtime() -> bool:
@@ -239,21 +251,33 @@ class ConfigManager:
     
     def get_excluded_games(self) -> list:
         """Get list of excluded game names"""
-        return self.get_setting('excluded_games', [])
+        raw = self.get_setting('excluded_games', [])
+        excluded = []
+        for name in raw:
+            canonical = canonical_source_name(name)
+            if canonical and canonical not in excluded:
+                excluded.append(canonical)
+        if excluded != raw:
+            self.set_setting('excluded_games', excluded)
+        return excluded
 
     def add_excluded_game(self, game_name: str) -> bool:
         """Add a game to the exclusion list"""
+        canonical = canonical_source_name(game_name)
+        if not canonical:
+            return False
         excluded = self.get_excluded_games()
-        if game_name not in excluded:
-            excluded.append(game_name)
+        if canonical not in excluded:
+            excluded.append(canonical)
             return self.set_setting('excluded_games', excluded)
         return True
 
     def remove_excluded_game(self, game_name: str) -> bool:
         """Remove a game from the exclusion list"""
         excluded = self.get_excluded_games()
-        if game_name in excluded:
-            excluded.remove(game_name)
+        canonical = canonical_source_name(game_name)
+        if canonical in excluded:
+            excluded.remove(canonical)
             return self.set_setting('excluded_games', excluded)
         return True
 

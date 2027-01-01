@@ -18,7 +18,7 @@ from pathlib import Path
 import os
 from steam_pipewire.pipewire.source_detector import SourceDetector
 from steam_pipewire.pipewire.controller import PipeWireController
-from steam_pipewire.utils.config import ConfigManager, flatpak_app_id
+from steam_pipewire.utils.config import ConfigManager, canonical_source_name, flatpak_app_id
 from steam_pipewire.utils.xdg_paths import app_cache_dir, xdg_data_home
 from steam_pipewire.ui.theme import ThemeManager, Theme
 
@@ -1522,7 +1522,7 @@ class MainWindow(QMainWindow):
             self.selected_sources = set(sources_to_select)
             # An explicit profile load overrides sticky exclusions for its sources.
             for name in sources_to_select:
-                self.temporary_exclusions.discard(name)
+                self.temporary_exclusions.discard(canonical_source_name(name))
                 self.config.remove_excluded_source(name)
             logger.info(f"Profile loaded: {profile_name}")
             logger.debug(f"Selected sources: {self.selected_sources}")
@@ -1668,13 +1668,17 @@ class MainWindow(QMainWindow):
             self.sources = current_sources
             
             # Check for new game sources
-            excluded_sources = (
-                set(self.config.get_excluded_sources()) | self.temporary_exclusions
-            )
+            excluded_sources = {
+                canonical_source_name(name)
+                for name in set(self.config.get_excluded_sources()) | self.temporary_exclusions
+            }
             auto_apply_enabled = self.settings.get('auto_apply_games', True)
             
             current_games = {s['name'] for s in current_sources if s['type'] == 'Game'}
-            new_games = current_games - self.previously_detected_games - excluded_sources
+            new_games = {
+                name for name in current_games - self.previously_detected_games
+                if canonical_source_name(name) not in excluded_sources
+            }
             
             if new_games and auto_apply_enabled:
                 logger.info(f"New game(s) detected: {new_games}")
@@ -1898,14 +1902,18 @@ class MainWindow(QMainWindow):
             if self.settings.get('auto_apply_games', True):
                 self.pipewire._update_steam_node()
                 if self.pipewire.steam_node_id and self.selected_sources:
-                    excluded = (
-                        set(self.config.get_excluded_sources())
-                        | self.temporary_exclusions
-                    )
+                    excluded = {
+                        canonical_source_name(name)
+                        for name in (
+                            set(self.config.get_excluded_sources())
+                            | self.temporary_exclusions
+                        )
+                    }
                     startup_games = {
                         s['name']
                         for s in sources
-                        if s.get('type') == 'Game' and s['name'] not in excluded
+                        if s.get('type') == 'Game'
+                        and canonical_source_name(s['name']) not in excluded
                     }
                     self._auto_apply_new_games(
                         startup_games if startup_games else None
@@ -1950,11 +1958,13 @@ class MainWindow(QMainWindow):
             return
 
         # Temporary exclusions live only as long as the source is visible.
-        current_names = {s['name'] for s in self.sources}
+        current_names = {canonical_source_name(s['name']) for s in self.sources}
         self.temporary_exclusions &= current_names
 
         # Get exclusions from config + this session
-        permanent_exclusions = set(self.config.get_excluded_sources())
+        permanent_exclusions = {
+            canonical_source_name(name) for name in self.config.get_excluded_sources()
+        }
         excluded_sources = permanent_exclusions | self.temporary_exclusions
         
         # Add checkboxes for each source, grouped by type
@@ -1978,12 +1988,13 @@ class MainWindow(QMainWindow):
                 row_layout.setSpacing(4)
                 
                 name = source['name']
+                exclusion_key = canonical_source_name(name)
                 status_text = ""
                 status_tip = ""
-                if name in permanent_exclusions:
+                if exclusion_key in permanent_exclusions:
                     status_text = "excluded"
                     status_tip = "Permanently excluded from auto-routing"
-                elif name in self.temporary_exclusions:
+                elif exclusion_key in self.temporary_exclusions:
                     status_text = "excluded (temp)"
                     status_tip = "Excluded until this source/process is rediscovered"
                 checkbox = ElidedCheckBox(name)
@@ -1991,7 +2002,7 @@ class MainWindow(QMainWindow):
                 
                 # Set initial state without firing user-toggle handling.
                 checkbox.blockSignals(True)
-                if name in excluded_sources:
+                if exclusion_key in excluded_sources:
                     checkbox.setChecked(False)
                     self.selected_sources.discard(name)
                 elif source_type == 'Game':
@@ -2129,8 +2140,11 @@ class MainWindow(QMainWindow):
 
         self._source_tooltip.hide()
         name = source['name']
-        permanent = name in self.config.get_excluded_sources()
-        temporary = name in self.temporary_exclusions
+        exclusion_key = canonical_source_name(name)
+        permanent = exclusion_key in {
+            canonical_source_name(n) for n in self.config.get_excluded_sources()
+        }
+        temporary = exclusion_key in self.temporary_exclusions
 
         menu = QMenu()
         if permanent or temporary:
@@ -2153,8 +2167,9 @@ class MainWindow(QMainWindow):
     def _clear_source_exclusion(self, source) -> None:
         """Remove both permanent and temporary exclusions for a source."""
         name = source['name']
-        self.temporary_exclusions.discard(name)
-        self.config.remove_excluded_source(name)
+        exclusion_key = canonical_source_name(name)
+        self.temporary_exclusions.discard(exclusion_key)
+        self.config.remove_excluded_source(exclusion_key)
         self.selected_sources.add(name)
 
     def _include_source(self, source) -> None:
@@ -2191,12 +2206,13 @@ class MainWindow(QMainWindow):
         logger = logging.getLogger(__name__)
 
         name = source['name']
+        exclusion_key = canonical_source_name(name)
         mode = (mode or "permanent").lower()
         if mode == "temporary":
-            self.temporary_exclusions.add(name)
+            self.temporary_exclusions.add(exclusion_key)
         else:
-            self.config.add_excluded_source(name)
-            self.temporary_exclusions.discard(name)
+            self.config.add_excluded_source(exclusion_key)
+            self.temporary_exclusions.discard(exclusion_key)
 
         self.selected_sources.discard(name)
         self._remove_source_routes(source)
